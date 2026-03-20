@@ -1,5 +1,3 @@
-## Tasks
-
 ### [Task 1: Image Classification + OOP](task1_mnist_classification/)
 MNIST digit classification using three different approaches (Random Forest, Feed-Forward Neural Network, CNN) unified behind a common interface and facade pattern.
 
@@ -10,7 +8,3 @@ An ML pipeline that combines NER (extracting animal names from text) with image 
 
 - Python 3.10+
 - See each task's `requirements.txt` for specific dependencies
-
-## Author
-
-Serhii Yasenev
