@@ -1,0 +1,184 @@
+name: Python CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  task1-mnist:
+    name: Task 1 — MNIST Classification
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-task1-${{ hashFiles('task1_mnist_classification/requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-task1-
+
+      - name: Install dependencies
+        run: pip install -r task1_mnist_classification/requirements.txt
+
+      - name: Verify interface compliance
+        run: |
+          python -c "
+          from task1_mnist_classification.src.interface import MnistClassifierInterface
+          from task1_mnist_classification.src.random_forest import RandomForestMnistClassifier
+          from task1_mnist_classification.src.neural_network import NeuralNetworkMnistClassifier
+          from task1_mnist_classification.src.cnn import CNNMnistClassifier
+
+          for cls in [RandomForestMnistClassifier, NeuralNetworkMnistClassifier, CNNMnistClassifier]:
+              assert issubclass(cls, MnistClassifierInterface), f'{cls.__name__} fails interface'
+              print(f'{cls.__name__}: OK')
+          "
+
+      - name: Verify facade pattern
+        run: |
+          python -c "
+          from task1_mnist_classification.src.classifier import MnistClassifier
+
+          for algo in ['rf', 'nn', 'cnn']:
+              clf = MnistClassifier(algorithm=algo)
+              print(f'MnistClassifier(\"{algo}\"): OK')
+
+          try:
+              MnistClassifier(algorithm='invalid')
+              assert False
+          except ValueError:
+              print('ValueError for invalid algorithm: OK')
+          "
+
+      - name: Test models on small subset
+        run: |
+          python -c "
+          import numpy as np
+          from task1_mnist_classification.src.data_loader import load_mnist
+          from task1_mnist_classification.src.classifier import MnistClassifier
+          from task1_mnist_classification.src.utils import evaluate_model
+
+          X_train, y_train, X_test, y_test = load_mnist()
+          X_tr, y_tr = X_train[:500], y_train[:500]
+          X_te, y_te = X_test[:100], y_test[:100]
+
+          for algo, kwargs in [('rf', {'n_estimators': 10}), ('nn', {'epochs': 1, 'verbose': 0}), ('cnn', {'epochs': 1, 'verbose': 0})]:
+              clf = MnistClassifier(algorithm=algo, **kwargs)
+              clf.train(X_tr, y_tr)
+              preds = clf.predict(X_te)
+              assert preds.shape == (100,), f'{algo}: wrong shape {preds.shape}'
+              assert np.all((preds >= 0) & (preds <= 9)), f'{algo}: out of range'
+              acc = np.mean(preds == y_te)
+              print(f'{algo}: accuracy={acc:.2f}, shape={preds.shape}')
+
+          metrics = evaluate_model(y_te, preds)
+          assert 'accuracy' in metrics
+          print('All Task 1 tests passed!')
+          "
+
+  task2-ner-pipeline:
+    name: Task 2 — NER + Image Pipeline
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Cache pip packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/pip
+          key: ${{ runner.os }}-pip-task2-${{ hashFiles('task2_ner_image_pipeline/requirements.txt') }}
+          restore-keys: ${{ runner.os }}-pip-task2-
+
+      - name: Install dependencies
+        run: pip install -r task2_ner_image_pipeline/requirements.txt
+
+      - name: Test NER data generation
+        run: |
+          python -c "
+          from task2_ner_image_pipeline.src.ner.dataset import generate_ner_training_data, NERDataset
+          from task2_ner_image_pipeline.src.config import ANIMAL_CLASSES, NER_LABELS, SYNONYM_TO_CLASS
+
+          # Verify config
+          assert len(ANIMAL_CLASSES) == 10, f'Expected 10 classes, got {len(ANIMAL_CLASSES)}'
+          assert len(NER_LABELS) == 3, f'Expected 3 labels, got {len(NER_LABELS)}'
+          print(f'Config: {len(ANIMAL_CLASSES)} classes, {len(SYNONYM_TO_CLASS)} synonyms')
+
+          # Generate data
+          data = generate_ner_training_data(num_samples=100, seed=42)
+          positive = sum(1 for d in data if 'B-ANIMAL' in d['ner_tags'])
+          assert positive > 0, 'No positive samples'
+          assert len(data) - positive > 0, 'No negative samples'
+          print(f'Generated: {len(data)} samples ({positive} positive, {len(data)-positive} negative)')
+          print('NER data generation: OK')
+          "
+
+      - name: Test NER Dataset with BERT tokenizer
+        run: |
+          python -c "
+          from transformers import AutoTokenizer
+          from task2_ner_image_pipeline.src.ner.dataset import generate_ner_training_data, NERDataset
+
+          tokenizer = AutoTokenizer.from_pretrained('bert-base-uncased')
+          data = generate_ner_training_data(num_samples=20, seed=42)
+          dataset = NERDataset(data, tokenizer, max_length=64)
+
+          sample = dataset[0]
+          assert sample['input_ids'].shape[0] == 64
+          assert sample['attention_mask'].shape[0] == 64
+          assert sample['labels'].shape[0] == 64
+
+          labels = set(sample['labels'].numpy().tolist())
+          assert labels.issubset({-100, 0, 1, 2}), f'Invalid labels: {labels}'
+          print(f'NER Dataset: shape={sample[\"input_ids\"].shape}, labels={labels}')
+          print('NER Dataset class: OK')
+          "
+
+      - name: Test image classifier model
+        run: |
+          python -c "
+          import torch
+          from task2_ner_image_pipeline.src.image_classifier.train import build_model, freeze_backbone, unfreeze_backbone
+
+          model = build_model(num_classes=10, pretrained=True)
+          total = sum(p.numel() for p in model.parameters())
+
+          freeze_backbone(model)
+          frozen_trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+          unfreeze_backbone(model)
+          full_trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
+
+          assert frozen_trainable < full_trainable, 'Freeze did not work'
+          assert full_trainable == total, 'Unfreeze did not restore all params'
+
+          x = torch.randn(2, 3, 224, 224)
+          with torch.no_grad():
+              out = model(x)
+          assert out.shape == (2, 10), f'Wrong output: {out.shape}'
+          print(f'EfficientNet-B0: {total:,} params, output={out.shape}')
+          print('Image classifier model: OK')
+          "
+
+      - name: Test pipeline imports
+        run: |
+          python -c "
+          from task2_ner_image_pipeline.src.pipeline import run_pipeline
+          from task2_ner_image_pipeline.src.ner.inference import extract_animals, load_ner_model
+          from task2_ner_image_pipeline.src.image_classifier.inference import load_image_model, classify_image
+          from task2_ner_image_pipeline.src.image_classifier.dataset import get_dataloaders, AnimalDataset
+          print('All pipeline imports: OK')
+          "

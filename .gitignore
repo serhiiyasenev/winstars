@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+*.egg-info/
+dist/
+build/
+*.egg
+
+# Virtual environments
+venv/
+env/
+.env
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Model artifacts
+*.h5
+*.pt
+*.pth
+*.pkl
+*.joblib
+*.keras
+task1_mnist_classification/models/*
+task2_ner_image_pipeline/models/*
+!**/.gitkeep
+
+# Dataset (too large for git)
+task2_ner_image_pipeline/data/animals/*
+!task2_ner_image_pipeline/data/animals/.gitkeep
+
+# Claude Code
+.claude/
+
+# OS
+.DS_Store
+Thumbs.db
