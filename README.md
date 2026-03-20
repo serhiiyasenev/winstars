@@ -4,7 +4,7 @@ MNIST digit classification using three different approaches (Random Forest, Feed
 ### [Task 2: Named Entity Recognition + Image Classification Pipeline](task2_ner_image_pipeline/)
 An ML pipeline that combines NER (extracting animal names from text) with image classification (identifying animals in images) to verify whether a user's text description matches the provided image.
 
-## Requirements
+### Requirements:
 
 - Python 3.10+
 - See each task's `requirements.txt` for specific dependencies
